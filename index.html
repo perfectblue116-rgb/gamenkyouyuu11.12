@@ -61,7 +61,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;backgr
 <div id="pop">
  <div class="row"><select id="nm"></select><button id="reg" class="btn" style="justify-content:center">＋登録</button></div>
  <div class="row"><button id="mk" class="btn" style="justify-content:center">部屋作成</button><button id="jn" class="btn" style="justify-content:center">参加</button><button id="cp" class="btn" style="justify-content:center">リンクコピー</button></div>
- <div class="ver">ver 1209-c</div>
+ <div class="ver">ver 1209-d</div>
 </div>
 <div id="drop">ここにドロップして読込<small>画像 / PDF / DXF / JWW / DWG(複数可)</small></div>
 <div id="main"><button id="thT" title="サムネイルの表示/非表示"></button><div id="side" class="hide"></div><div id="wrap"><canvas id="cv"></canvas></div></div>
@@ -340,7 +340,8 @@ function renderHiVec(vp){
  const s0=vp.k*W/vp.iw,m=20*W/vp.iw,a=dpr*V.s*s0,ox=dpr*(V.x+V.s*m)-a*vp.x0,oy=dpr*(V.y+V.s*(vp.y1*s0+m));
  paintOps(g,vp.O,x=>a*x+ox,y=>oy-a*y,a,dpr,[-ox/a,(oy-cv.height)/a,(cv.width-ox)/a,oy/a]);
  hi=c;Vh={s:V.s,x:V.x,y:V.y}}
-async function renderHi(){const vc=PG()&&PG().vec;if(vc&&img){renderHiVec(vc);return}const pp=pdfPage;if(!pp||!img)return;const v0=pp.getViewport({scale:1});
+async function renderHi(){try{await renderHi0()}catch(e){st('高精細描画エラー: '+(e&&e.message||e));console.error(e)}}
+async function renderHi0(){const vc=PG()&&PG().vec;if(vc&&img){renderHiVec(vc);return}const pp=pdfPage;if(!pp||!img)return;const v0=pp.getViewport({scale:1});
  if(V.s*dpr<=img.width/W*1.05){hi=null;return}
  const k=V.s*dpr*W/v0.width,c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;const g=c.getContext('2d');
  g.fillStyle='#fff';g.fillRect(dpr*V.x,dpr*V.y,W*V.s*dpr,H*V.s*dpr);
@@ -393,7 +394,7 @@ function arrow(p){const k=1/V.s;cx.save();cx.translate(p.x,p.y);cx.scale(k,k);cx
  cx.fillStyle=cx.strokeStyle=p.c;cx.lineWidth=6;cx.stroke();cx.fill();cx.restore();
  const n=p.n||'';if(n){cx.font='800 15px \'Noto Sans JP\',\'Hiragino Maru Gothic ProN\',\'Hiragino Sans\',sans-serif';const tw=cx.measureText(n).width+14;
  cx.fillStyle=p.c;cx.beginPath();cx.roundRect(12,22,tw,22,6);cx.fill();cx.fillStyle='#fff';cx.fillText(n,19,38)}cx.restore()}
-function frame(){const now=performance.now();const dd=!(sel&&strokes[sel]);if(dd!==dsp){dsp=dd;$('del').classList.toggle('dim',dd)}const key=V.s+','+V.x+','+V.y+','+cv.width;if(key!==vk){vk=key;clearTimeout(ht);ht=setTimeout(renderHi,160)}cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);
+function frame(){const now=performance.now();const dd=!(sel&&strokes[sel]);if(dd!==dsp){dsp=dd;$('del').classList.toggle('dim',dd)}const key=V.s+','+V.x+','+V.y+','+cv.width;if(key!==vk){vk=key;clearTimeout(ht);ht=setTimeout(renderHi,70)}cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);
  cx.setTransform(dpr*V.s,0,0,dpr*V.s,dpr*V.x,dpr*V.y);cx.imageSmoothingQuality='high';
  if(img)cx.drawImage(img,0,0,W,H);else{cx.fillStyle='#fff';cx.fillRect(0,0,W,H);if(!pages.length){cx.fillStyle='#888';cx.font='800 28px \'Noto Sans JP\',\'Hiragino Maru Gothic ProN\',\'Hiragino Sans\',sans-serif';cx.textAlign='center';cx.fillText('「図面読込」またはドロップで画像・PDF・DXF・JWW・DWGを開けます',W/2,H/2);cx.textAlign='left'}}
  if(hi&&Vh){const r=V.s/Vh.s;cx.save();cx.setTransform(r,0,0,r,dpr*(V.x-Vh.x*r),dpr*(V.y-Vh.y*r));cx.drawImage(hi,0,0);cx.restore()}
