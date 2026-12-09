@@ -39,9 +39,12 @@ svg{width:20px;height:20px;flex:none}
 .th b{position:absolute;left:0;bottom:0;background:rgba(0,0,0,.7);color:#fff;font-size:11px;padding:1px 7px;line-height:1.5;border-radius:0 7px 0 0}
 #thT{display:none;position:absolute;left:6px;top:6px;z-index:6;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid #d3dae5;border-radius:10px;background:#fff;cursor:pointer;box-shadow:0 2px 8px rgba(20,40,80,.3);font-size:13px}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;background:#777}
+#drop{display:none;position:fixed;inset:0;z-index:50;background:rgba(29,111,216,.22);border:4px dashed #1d6fd8;pointer-events:none;align-items:center;justify-content:center;flex-direction:column;gap:6px;font-size:26px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+#drop.show{display:flex}
+#drop small{font-size:14px}
 </style></head><body>
 <div id="bar">
- <label class="btn" title="画像・PDF・DXFを読み込む"><svg viewBox="0 0 24 24" fill="none" stroke="#444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lb2">図面読込</span><input id="file" type="file" accept="image/*,.pdf,.dxf" multiple hidden></label>
+ <label class="btn" title="画像・PDF・DXF・JWW・DWGを読み込む(ドロップでも可)"><svg viewBox="0 0 24 24" fill="none" stroke="#444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="lb2">図面読込</span><input id="file" type="file" accept="image/*,.pdf,.dxf,.jww,.dwg" multiple hidden></label>
  <button id="shareBtn" class="btn pri" title="共有・ユーザー設定"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.5-6s6 2 6.5 6M17 5a3.5 3.5 0 0 1 0 6.5M18.5 14c2 .5 3 2.5 3 5"/></svg><span id="st">未接続</span></button>
  <div class="seg">
   <button data-t="ptr" class="on" title="矢印"><svg viewBox="0 0 24 24"><path d="M4 3L21 12L11 14L8 21Z" fill="#e8574c" stroke="#e8574c" stroke-width="2" stroke-linejoin="round"/></svg><span class="lb">矢印</span></button>
@@ -58,8 +61,9 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;backgr
 <div id="pop">
  <div class="row"><select id="nm"></select><button id="reg" class="btn" style="justify-content:center">＋登録</button></div>
  <div class="row"><button id="mk" class="btn" style="justify-content:center">部屋作成</button><button id="jn" class="btn" style="justify-content:center">参加</button><button id="cp" class="btn" style="justify-content:center">リンクコピー</button></div>
- <div class="ver">ver 1112-k</div>
+ <div class="ver">ver 1209-b</div>
 </div>
+<div id="drop">ここにドロップして読込<small>画像 / PDF / DXF / JWW / DWG(複数可)</small></div>
 <div id="main"><button id="thT" title="サムネイルの表示/非表示"></button><div id="side" class="hide"></div><div id="wrap"><canvas id="cv"></canvas></div></div>
 <script>
 const $=id=>document.getElementById(id),cv=$('cv'),cx=cv.getContext('2d'),dpr=window.devicePixelRatio||1;
@@ -137,11 +141,163 @@ async function loadOne(f){const n=f.name.toLowerCase();let c,pdf=null,pn=1;
   const pg=await doc.getPage(p),v0=pg.getViewport({scale:1}),k=Math.min(Math.sqrt(1.4e7/(v0.width*v0.height)),6),v=pg.getViewport({scale:k});c=toBase(0,v.width,v.height);
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:g,viewport:v}).promise;pdf=bytes;pn=p}
  else if(n.endsWith('.dxf'))c=dxf(await f.text());
+ else if(n.endsWith('.jww'))c=jww(await f.arrayBuffer());
+ else if(n.endsWith('.dwg')){st('DWG変換中…');try{c=await dwg(await f.arrayBuffer())}finally{st()}}
  else c=await loadImg(f);
  const p=addPage({id:pid(),d:c.toDataURL('image/jpeg',.92),pdf,pn,name:f.name});await p.ready;
  send({t:'page',id:p.id,d:p.d,pdf:p.pdf,pn:p.pn,name:p.name});gotoPage(pages.indexOf(p))}
-$('file').onchange=async e=>{const fs=[...e.target.files];e.target.value='';
- for(const f of fs){try{await loadOne(f)}catch(err){alert('読込に失敗しました: '+f.name+'\n'+err.message)}}};
+async function loadFiles(fs){for(const f of fs){try{await loadOne(f)}catch(err){alert('読込に失敗しました: '+f.name+'\n'+err.message)}}}
+$('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';loadFiles(fs)};
+/* ---- ドラッグ&ドロップ読込 ---- */
+const SUP=/\.(pdf|dxf|jww|dwg|png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?)$/i,okFile=f=>SUP.test(f.name)||(f.type||'').startsWith('image/');
+const hasF=e=>!!(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files'));let dragN=0;
+const dropOff=()=>{dragN=0;$('drop').classList.remove('show')};
+addEventListener('dragenter',e=>{if(!hasF(e))return;e.preventDefault();dragN++;$('drop').classList.add('show')});
+addEventListener('dragover',e=>{if(!hasF(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy'});
+addEventListener('dragleave',e=>{if(!hasF(e))return;if(--dragN<=0)dropOff()});
+addEventListener('dragend',dropOff);
+addEventListener('drop',e=>{if(!hasF(e))return;e.preventDefault();dropOff();
+ const all=[...e.dataTransfer.files],fs=all.filter(okFile),ng=all.filter(f=>!okFile(f));
+ if(ng.length)alert('対応していない形式です:\n'+ng.map(f=>f.name).join('\n')+'\n\n対応: 画像 / PDF / DXF / JWW / DWG');
+ if(fs.length)loadFiles(fs)});
+/* ---- JWW(Jw_cad)読込: バイナリを直接解析して画像化 ---- */
+function jww(buf){
+ const b=new Uint8Array(buf),dv=new DataView(buf);let p=0;
+ const need=n=>{if(p+n>b.length)throw new Error('EOF')};
+ const u8=()=>{need(1);return b[p++]},u16=()=>{need(2);const v=dv.getUint16(p,true);p+=2;return v},u32=()=>{need(4);const v=dv.getUint32(p,true);p+=4;return v},f64=()=>{need(8);const v=dv.getFloat64(p,true);p+=8;return v};
+ let sj;try{sj=new TextDecoder('shift_jis')}catch(e){sj=new TextDecoder()}
+ const str=()=>{let n=u8();if(n==255){n=u16();if(n==65535)n=u32()}need(n);const s=sj.decode(b.subarray(p,p+n));p+=n;return s};
+ if(String.fromCharCode(...b.subarray(0,8))!=='JwwData.')throw new Error('JWWファイルではありません');
+ const ver=dv.getUint32(8,true);
+ /* レイヤグループ/レイヤの表示状態(読めなければ全表示) */
+ let grp=null;
+ try{p=12;str();u32();u32();const g=[];let ok=true;
+  for(let i=0;i<16;i++){const s=u32();u32();const sc=f64();u32();const L=[];for(let j=0;j<16;j++){L.push(u32());u32()}if(s>3||L.some(x=>x>3)||!(sc>0&&sc<1e8))ok=false;g.push({s,L})}
+  if(ok)grp=g}catch(e){}
+ const vis=e=>{if(!grp)return true;const g=grp[e.gl];return !g||(g.s!=0&&g.L[e.ly]!=0)};
+ /* MFCアーカイブのクラスタグ */
+ const st={cnt:1,cls:{}};
+ const cnt=()=>{let n=u16();if(n==65535)n=u32();return n};
+ const tag=()=>{const t=u16();
+  if(t==0xFFFF){u16();const n=u16();need(n);const nm=String.fromCharCode(...b.subarray(p,p+n));p+=n;st.cls[st.cnt++]=nm;st.cnt++;return nm}
+  if(t==0)return null;
+  if(t&0x8000){const nm=st.cls[t&0x7FFF];if(!nm)throw new Error('class');st.cnt++;return nm}
+  throw new Error('tag')};
+ const base=()=>{const e={};u32();e.ps=u8();e.pc=u16();e.pw=ver>=351?u16():0;e.ly=u16();e.gl=u16();u16();return e};
+ const sen=()=>{const e=base();e.k='S';e.x1=f64();e.y1=f64();e.x2=f64();e.y2=f64();return e};
+ const ten=()=>{const e=base();e.k='T';e.x=f64();e.y=f64();if(u32()==3){u32();f64();f64()}return e};
+ const moji=()=>{const e=base();e.k='M';e.x=f64();e.y=f64();f64();f64();u32();e.sx=f64();e.sy=f64();f64();e.deg=f64();str();e.s=str();return e};
+ const ent=nm=>{
+  if(nm=='CDataSen')return sen();
+  if(nm=='CDataEnko'){const e=base();e.k='E';e.cx=f64();e.cy=f64();e.r=f64();e.a0=f64();e.da=f64();e.tilt=f64();e.flat=f64();e.full=u32();return e}
+  if(nm=='CDataTen')return ten();
+  if(nm=='CDataMoji')return moji();
+  if(nm=='CDataSolid'){const e=base();e.k='F';e.p=[];for(let i=0;i<4;i++)e.p.push([f64(),f64()]);if(e.pc==10)u32();return e}
+  if(nm=='CDataBlock'){const e=base();e.k='B';e.x=f64();e.y=f64();e.sx=f64();e.sy=f64();e.rad=f64();e.no=u32();return e}
+  if(nm=='CDataSunpou'){const e=base();e.k='D';e.sen=sen();e.moji=moji();if(ver>=420){u16();e.h1=sen();e.h2=sen();for(let i=0;i<4;i++)ten()}return e}
+  throw new Error('unknown '+nm)};
+ const list=(n,out)=>{for(let i=0;i<n;i++){const nm=tag();if(nm)out.push(ent(nm))}};
+ const find=(from,exact)=>{for(let i=from;i+8<b.length;i++){if(b[i]==255&&b[i+1]==255){const n=b[i+4]|b[i+5]<<8;if(n<6||n>20||i+6+n>b.length)continue;const nm=String.fromCharCode(...b.subarray(i+6,i+6+n));if(exact?nm===exact:/^CData[A-Za-z]+$/.test(nm))return i}}return -1};
+ const countAt=i=>{const w=b[i-2]|b[i-1]<<8;return(w==0&&i>=4)?((b[i-4]|b[i-3]<<8|b[i-2]<<16|b[i-1]<<24)>>>0):w};
+ const main=[],blocks={};
+ const i0=find(12);if(i0<0)throw new Error('図形データが見つかりません(未対応のJWWバージョンの可能性)');
+ p=i0;try{list(countAt(i0),main)}catch(e){}
+ try{const j=find(p,'CDataList');if(j>=0){p=j;const nb=countAt(j);
+  for(let i=0;i<nb;i++){const nm=tag();if(!nm)continue;if(nm!=='CDataList')break;base();const no=u32();u32();u32();str();const ents=[];blocks[no]={ents};const m=cnt();try{list(m,ents)}catch(e){break}}}}catch(e){}
+ /* 図形をポリライン/文字に展開(ブロックは変換行列で展開) */
+ const O=[];let x0=1e300,y0=1e300,x1=-1e300,y1=-1e300;
+ const bb=(x,y)=>{if(!isFinite(x)||!isFinite(y))return;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)};
+ const PAL=['#000','#000','#e00000','#00a000','#0000d0','#e08000','#a000a0','#00a0a0','#a06000','#808080'];
+ const col=e=>PAL[e.pc]||'#333';
+ const tx=(M,x,y)=>[M[0]*x+M[2]*y+M[4],M[1]*x+M[3]*y+M[5]];
+ const mul=(P,a,b2,c,d,e,f)=>[P[0]*a+P[2]*b2,P[1]*a+P[3]*b2,P[0]*c+P[2]*d,P[1]*c+P[3]*d,P[0]*e+P[2]*f+P[4],P[1]*e+P[3]*f+P[5]];
+ const poly=(M,pts,e,fill)=>{const q=pts.map(a=>tx(M,a[0],a[1]));q.forEach(a=>bb(a[0],a[1]));O.push({t:fill?'F':'P',p:q,c:col(e),w:e.pw})};
+ const ell=e=>{const full=e.full||Math.abs(e.da)>=359.999,a0=e.a0*Math.PI/180,da=full?2*Math.PI:e.da*Math.PI/180,fl=e.flat||1,cs=Math.cos(e.tilt),sn=Math.sin(e.tilt),n=Math.max(8,Math.ceil(Math.abs(da)/(2*Math.PI)*120)),q=[];
+  for(let i=0;i<=n;i++){const t=a0+da*i/n,X=e.r*Math.cos(t),Y=e.r*fl*Math.sin(t);q.push([e.cx+X*cs-Y*sn,e.cy+X*sn+Y*cs])}return q};
+ const txt=(M,e)=>{if(!e.s)return;const q=tx(M,e.x,e.y),ang=(e.deg||0)*Math.PI/180+Math.atan2(M[1],M[0]),h=e.sy*Math.hypot(M[2],M[3]),w=e.sx*Math.hypot(M[0],M[1]);
+  if(!(h>0)||!(w>0))return;const len=Math.max(...e.s.split(/\r?\n/).map(l=>l.length));
+  bb(q[0],q[1]);bb(q[0]+w*len*Math.cos(ang),q[1]+w*len*Math.sin(ang));O.push({t:'T',x:q[0],y:q[1],h,w,a:ang,s:e.s,c:col(e)})};
+ const coll=(L,M,depth,top)=>{for(const e of L){if(top&&!vis(e))continue;
+  if(e.k=='S')poly(M,[[e.x1,e.y1],[e.x2,e.y2]],e);
+  else if(e.k=='E')poly(M,ell(e),e);
+  else if(e.k=='T'){const q=tx(M,e.x,e.y);bb(q[0],q[1]);O.push({t:'D',x:q[0],y:q[1],c:col(e)})}
+  else if(e.k=='M')txt(M,e);
+  else if(e.k=='F'){const[a,b2,c,d]=e.p;poly(M,[a,b2,d,c],e,true)}
+  else if(e.k=='B'){const bl=blocks[e.no];if(bl&&depth<6){const cs=Math.cos(e.rad),sn=Math.sin(e.rad);coll(bl.ents,mul(M,e.sx*cs,e.sx*sn,-e.sy*sn,e.sy*cs,e.x,e.y),depth+1,false)}}
+  else if(e.k=='D'){coll([e.sen],M,depth,false);if(e.h1)coll([e.h1,e.h2],M,depth,false);txt(M,e.moji)}}};
+ coll(main,[1,0,0,1,0,0],0,true);
+ if(!O.length||x0>x1)throw new Error('JWWから図形を読み取れませんでした(未対応バージョンの可能性)。Jw_cadでDXFまたはPDFに出力してお試しください');
+ return drawOps(O,x0,y0,x1,y1)}
+/* ---- 共通: 展開済み図形(ポリライン/塗り/点/文字)を画像化 ---- */
+const mTx=(M,x,y)=>[M[0]*x+M[2]*y+M[4],M[1]*x+M[3]*y+M[5]];
+const mMul=(P,a,b,c,d,e,f)=>[P[0]*a+P[2]*b,P[1]*a+P[3]*b,P[0]*c+P[2]*d,P[1]*c+P[3]*d,P[0]*e+P[2]*f+P[4],P[1]*e+P[3]*f+P[5]];
+function drawOps(O,x0,y0,x1,y1){
+ const mw=x1-x0,mh=y1-y0,k=Math.min(6000/Math.max(mw,mh,1e-9),Math.sqrt(1.6e7/Math.max(1e-9,mw*mh))),c=toBase(0,Math.ceil(mw*k)+40,Math.ceil(mh*k)+40),g=c.getContext('2d');
+ g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.lineCap=g.lineJoin='round';
+ const X=x=>(x-x0)*k+20,Y=y=>(y1-y)*k+20,AL=['left','center','right'],BL=['alphabetic','bottom','middle','top'];
+ for(const o of O){
+  if(o.t=='P'||o.t=='F'){g.beginPath();o.p.forEach((q,j)=>j?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));
+   if(o.t=='F'){g.closePath();g.fillStyle=o.c;g.fill()}else{g.strokeStyle=o.c;g.lineWidth=Math.min(3,Math.max(1.2,(o.w||0)/100*k));g.stroke()}}
+  else if(o.t=='D'){g.fillStyle=o.c;g.beginPath();g.arc(X(o.x),Y(o.y),1.6,0,7);g.fill()}
+  else if(o.t=='T'){const hp=o.h*k;if(hp<2)continue;g.save();g.translate(X(o.x),Y(o.y));g.rotate(-o.a);g.scale((o.w/o.h)||1,1);g.fillStyle=o.c;g.font=`${hp}px 'Noto Sans JP','Hiragino Sans',sans-serif`;
+   g.textAlign=AL[o.ha||0]||'left';g.textBaseline=BL[o.va||0]||'alphabetic';
+   o.s.split(/\r?\n/).forEach((ln,i)=>g.fillText(ln,0,i*hp*1.3));g.restore()}}
+ return c}
+
+/* ---- DWG読込: libredwg(WebAssembly)をCDNから読み込んで変換 ---- */
+let dwgLib=null;
+async function getDwg(){if(dwgLib)return dwgLib;let err;
+ for(const b of['https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@0.9.10','https://unpkg.com/@mlightcad/libredwg-web@0.9.10']){
+  try{const m=await import(b+'/dist/libredwg-web.js');const lib=await m.LibreDwg.create();return dwgLib={lib,T:m.Dwg_File_Type}}catch(e){err=e}}
+ throw new Error('DWG変換ライブラリを読み込めません(ネット接続を確認してください)\n'+(err&&err.message||''))}
+async function dwg(buf){
+ if(String.fromCharCode(...new Uint8Array(buf,0,2))!=='AC')throw new Error('DWGファイルではありません');
+ const L=await getDwg();let db;
+ try{const d=L.lib.dwg_read_data(buf,L.T.DWG);db=L.lib.convert(d);try{L.lib.dwg_free(d)}catch(e){}}
+ catch(e){throw new Error('DWGを解析できませんでした。CADでDXFまたはPDFに保存してお試しください')}
+ const lay={},blocks={};((db.tables&&db.tables.LAYER&&db.tables.LAYER.entries)||[]).forEach(l=>lay[l.name]=l);
+ ((db.tables&&db.tables.BLOCK_RECORD&&db.tables.BLOCK_RECORD.entries)||[]).forEach(b=>blocks[b.name]=b);
+ const hsv=(h,s,v)=>{const f=n=>{const k=(n+h/60)%6;return v-v*s*Math.max(0,Math.min(k,4-k,1))};return`rgb(${Math.round(f(5)*255)},${Math.round(f(3)*255)},${Math.round(f(1)*255)})`};
+ const BASE=['#000','#e00000','#c8a000','#00a000','#00a8a8','#0000e0','#c000c0','#000','#808080','#b0b0b0'];
+ const aci=i=>i>=1&&i<=9?BASE[i]:(i>=250&&i<=255?(v=>`rgb(${v},${v},${v})`)([51,91,132,173,214,255][i-250]):(i>=10&&i<250?hsv(Math.floor((i-10)/10)*15,(i%2==0)?1:.5,[1,1,.65,.65,.5,.5,.3,.3,.15,.15][(i-10)%10]):'#000'));
+ const colOf=(e,pc)=>{let c=e.colorIndex;if(c==0)c=pc==null?7:pc;else if(c==256||c==null){const l=lay[e.layer];c=l&&l.colorIndex!=null?l.colorIndex:7}return aci(Math.abs(c))};
+ const hid=e=>{if(e.isVisible===false)return true;const l=lay[e.layer];return !!l&&(l.off||l.frozen||l.colorIndex<0)};
+ const O=[];let x0=1e300,y0=1e300,x1=-1e300,y1=-1e300;
+ const bb=(x,y)=>{if(!isFinite(x)||!isFinite(y))return;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)};
+ const P=(M,pts,col,fill)=>{const q=pts.map(a=>{const u=a.x!==undefined?a.x:a[0],v=a.x!==undefined?a.y:a[1];return mTx(M,u,v)});q.forEach(a=>bb(a[0],a[1]));O.push({t:fill?'F':'P',p:q,c:col,w:0})};
+ const ellp=(cx,cy,rx,ry,rot,a0,da)=>{const n=Math.max(8,Math.ceil(Math.abs(da)/(2*Math.PI)*120)),cs=Math.cos(rot),sn=Math.sin(rot),q=[];
+  for(let i=0;i<=n;i++){const t=a0+da*i/n,X=rx*Math.cos(t),Y=ry*Math.sin(t);q.push([cx+X*cs-Y*sn,cy+X*sn+Y*cs])}return q};
+ const bul=(a,b,bg)=>{const dx=b.x-a.x,dy=b.y-a.y,c=Math.hypot(dx,dy);if(!bg||!c)return[[b.x,b.y]];
+  const d=c/2*(1-bg*bg)/(2*bg),cx=(a.x+b.x)/2-dy/c*d,cy=(a.y+b.y)/2+dx/c*d,r=Math.hypot(a.x-cx,a.y-cy),a0=Math.atan2(a.y-cy,a.x-cx),sw=4*Math.atan(bg),n=Math.max(4,Math.ceil(Math.abs(sw)/(2*Math.PI)*90)),q=[];
+  for(let i=1;i<=n;i++){const t=a0+sw*i/n;q.push([cx+r*Math.cos(t),cy+r*Math.sin(t)])}return q};
+ const mt=s=>(s||'').replace(/\\P/g,'\n').replace(/\\[ACcFfHhQqTtWw][^;\\]*;/g,'').replace(/\\[lLoOkK]/g,'').replace(/\\~/g,' ').replace(/\\\\/g,'\\').replace(/[{}]/g,'').replace(/%%c/gi,'Ø').replace(/%%d/gi,'°').replace(/%%p/gi,'±');
+ const txt=(M,pt,s,h0,xs,rot,ha,va,col)=>{if(!s||!pt)return;const q=mTx(M,pt.x,pt.y),sx=Math.hypot(M[0],M[1]),sy=Math.hypot(M[2],M[3]),h=h0*sy,w=h0*(xs||1)*sx,ang=rot+Math.atan2(M[1],M[0]);
+  if(!(h>0)||!(w>0))return;const len=Math.max(...s.split(/\r?\n/).map(l=>l.length));bb(q[0],q[1]);bb(q[0]+w*len*.6*Math.cos(ang),q[1]+w*len*.6*Math.sin(ang));
+  O.push({t:'T',x:q[0],y:q[1],h,w,a:ang,s,c:col,ha,va})};
+ const coll=(L,M,depth,pc)=>{for(const e of L){if(hid(e))continue;const col=colOf(e,pc);
+  switch(e.type){
+   case'LINE':P(M,[e.startPoint,e.endPoint],col);break;
+   case'CIRCLE':P(M,ellp(e.center.x,e.center.y,e.radius,e.radius,0,0,2*Math.PI),col);break;
+   case'ARC':{const a0=e.startAngle;let a1=e.endAngle;if(a1<=a0)a1+=2*Math.PI;P(M,ellp(e.center.x,e.center.y,e.radius,e.radius,0,a0,a1-a0),col);break}
+   case'ELLIPSE':{const mx=e.majorAxisEndPoint.x,my=e.majorAxisEndPoint.y,rx=Math.hypot(mx,my),a0=e.startAngle||0;let a1=e.endAngle;if(!(a1>a0))a1=a0+2*Math.PI;P(M,ellp(e.center.x,e.center.y,rx,rx*e.axisRatio,Math.atan2(my,mx),a0,a1-a0),col);break}
+   case'LWPOLYLINE':case'POLYLINE2D':case'POLYLINE3D':{const V=e.vertices||[];if(!V.length)break;const cl=(e.flag&1)==1,q=[[V[0].x,V[0].y]];
+    for(let i=1;i<=V.length-(cl?0:1);i++)q.push(...bul(V[i-1],V[i%V.length],V[i-1].bulge));P(M,q,col);break}
+   case'SPLINE':{const q=(e.fitPoints&&e.fitPoints.length?e.fitPoints:e.controlPoints)||[];if(q.length>1)P(M,q,col);break}
+   case'POINT':{const q=mTx(M,e.position.x,e.position.y);bb(q[0],q[1]);O.push({t:'D',x:q[0],y:q[1],c:col});break}
+   case'SOLID':case'TRACE':{const a=e.corner1,b=e.corner2,c=e.corner3,d=e.corner4||c;if(a&&b&&c)P(M,[a,b,d,c],col,true);break}
+   case'TEXT':{const ha=e.halign||0,va=e.valign||0,pt=((ha||va)&&e.endPoint&&(e.endPoint.x||e.endPoint.y))?e.endPoint:e.startPoint;
+    txt(M,pt,(e.text||'').replace(/%%c/gi,'Ø').replace(/%%d/gi,'°').replace(/%%p/gi,'±'),e.textHeight,e.xScale,e.rotation||0,ha>2?(ha==4?1:0):ha,va,col);break}
+   case'MTEXT':{const d=e.direction,rot=(d&&(d.x||d.y))?Math.atan2(d.y,d.x):(e.rotation||0),ap=(e.attachmentPoint||1)-1,row=Math.floor(ap/3);
+    txt(M,e.insertionPoint,mt(e.text),e.textHeight,1,rot,ap%3,row==0?3:row==1?2:1,col);break}
+   case'INSERT':{const bl=blocks[e.name];if(!bl||depth>=6)break;const bp=bl.basePoint||{x:0,y:0},cs=Math.cos(e.rotation||0),sn=Math.sin(e.rotation||0),sx=e.xScale||1,sy=e.yScale||1,
+     ic=e.colorIndex,npc=ic==0?pc:(ic==256?((lay[e.layer]&&lay[e.layer].colorIndex)||7):ic),nc=Math.max(1,e.columnCount||1),nr=Math.max(1,e.rowCount||1);
+    for(let r=0;r<nr;r++)for(let c=0;c<nc;c++){const M2=mMul(M,sx*cs,sx*sn,-sy*sn,sy*cs,e.insertionPoint.x+c*(e.columnSpacing||0),e.insertionPoint.y+r*(e.rowSpacing||0));
+     coll(bl.entities||[],mMul(M2,1,0,0,1,-bp.x,-bp.y),depth+1,npc)}break}
+   case'DIMENSION':{const bl=blocks[e.name];if(bl&&depth<6)coll(bl.entities||[],M,depth+1,pc);break}
+  }}};
+ coll(db.entities||[],[1,0,0,1,0,0],0,null);
+ if(!O.length||x0>x1)throw new Error('DWGから図形を読み取れませんでした');
+ return drawOps(O,x0,y0,x1,y1)}
 function dxf(t){const L=t.split(/\r?\n/),E=[];let e=null;
  for(let i=0;i+1<L.length;i+=2){const g=+L[i].trim(),v=L[i+1].trim();
   if(g==0){if(e)E.push(e);e=['LINE','LWPOLYLINE','CIRCLE','ARC'].includes(v)?{t:v,p:[],r:0,a:0,b:360,f:0}:null;continue}
@@ -224,7 +380,7 @@ function arrow(p){const k=1/V.s;cx.save();cx.translate(p.x,p.y);cx.scale(k,k);cx
  cx.fillStyle=p.c;cx.beginPath();cx.roundRect(12,22,tw,22,6);cx.fill();cx.fillStyle='#fff';cx.fillText(n,19,38)}cx.restore()}
 function frame(){const now=performance.now();const dd=!(sel&&strokes[sel]);if(dd!==dsp){dsp=dd;$('del').classList.toggle('dim',dd)}const key=V.s+','+V.x+','+V.y+','+cv.width;if(key!==vk){vk=key;clearTimeout(ht);ht=setTimeout(renderHi,160)}cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);
  cx.setTransform(dpr*V.s,0,0,dpr*V.s,dpr*V.x,dpr*V.y);cx.imageSmoothingQuality='high';
- if(img)cx.drawImage(img,0,0,W,H);else{cx.fillStyle='#fff';cx.fillRect(0,0,W,H);if(!pages.length){cx.fillStyle='#888';cx.font='800 28px \'Noto Sans JP\',\'Hiragino Maru Gothic ProN\',\'Hiragino Sans\',sans-serif';cx.textAlign='center';cx.fillText('「図面読込」で画像・PDF・DXFを開いてください',W/2,H/2);cx.textAlign='left'}}
+ if(img)cx.drawImage(img,0,0,W,H);else{cx.fillStyle='#fff';cx.fillRect(0,0,W,H);if(!pages.length){cx.fillStyle='#888';cx.font='800 28px \'Noto Sans JP\',\'Hiragino Maru Gothic ProN\',\'Hiragino Sans\',sans-serif';cx.textAlign='center';cx.fillText('「図面読込」またはドロップで画像・PDF・DXF・JWW・DWGを開けます',W/2,H/2);cx.textAlign='left'}}
  if(hi&&Vh){const r=V.s/Vh.s;cx.save();cx.setTransform(r,0,0,r,dpr*(V.x-Vh.x*r),dpr*(V.y-Vh.y*r));cx.drawImage(hi,0,0);cx.restore()}
  cx.lineCap=cx.lineJoin='round';
  for(const id in strokes){const s=strokes[id];cx.strokeStyle=s.c;cx.lineWidth=3/V.s;cx.beginPath();trace(s.pts);cx.stroke();
