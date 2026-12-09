@@ -61,7 +61,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;backgr
 <div id="pop">
  <div class="row"><select id="nm"></select><button id="reg" class="btn" style="justify-content:center">＋登録</button></div>
  <div class="row"><button id="mk" class="btn" style="justify-content:center">部屋作成</button><button id="jn" class="btn" style="justify-content:center">参加</button><button id="cp" class="btn" style="justify-content:center">リンクコピー</button></div>
- <div class="ver">ver 1209-b</div>
+ <div class="ver">ver 1209-c</div>
 </div>
 <div id="drop">ここにドロップして読込<small>画像 / PDF / DXF / JWW / DWG(複数可)</small></div>
 <div id="main"><button id="thT" title="サムネイルの表示/非表示"></button><div id="side" class="hide"></div><div id="wrap"><canvas id="cv"></canvas></div></div>
@@ -100,7 +100,7 @@ function onMsg(m,from){
 function mkRoom(){if(peer)peer.destroy();conns=[];const code=String(1000+Math.floor(Math.random()*9000));peer=new Peer('genba-'+code);isHost=true;me.c=COL[0];
  peer.on('open',()=>{room=code;history.replaceState(null,'','#'+code);st();place(true)});
  peer.on('error',e=>{if(e.type=='unavailable-id')mkRoom();else st('接続エラー:'+e.type)});
- peer.on('connection',c=>{c.on('open',()=>{const used=[me.c,...conns.map(x=>x.col)];c.col=COL.find(x=>!used.includes(x))||COL[conns.length%COL.length];conns.push(c);c.send({t:'sync',pages:pages.map(p=>({id:p.id,d:p.d,pdf:p.pdf,pn:p.pn,name:p.name,st:p.st,view:p.view})),cur:PG()&&PG().id,pt:ptrs,col:c.col});st()});
+ peer.on('connection',c=>{c.on('open',()=>{const used=[me.c,...conns.map(x=>x.col)];c.col=COL.find(x=>!used.includes(x))||COL[conns.length%COL.length];conns.push(c);c.send({t:'sync',pages:pages.map(p=>({id:p.id,d:p.d,pdf:p.pdf,pn:p.pn,name:p.name,st:p.st,view:p.view,vec:p.vec})),cur:PG()&&PG().id,pt:ptrs,col:c.col});st()});
   c.on('data',m=>onMsg(m,c));
   c.on('close',()=>{conns=conns.filter(x=>x!=c);if(c.uid){delete ptrs[c.uid];send({t:'bye',u:c.uid})}st()})})}
 function joinRoom(code){if(peer)peer.destroy();isHost=false;peer=new Peer();st('接続中…');
@@ -116,7 +116,7 @@ $('cp').onclick=async()=>{if(!room)return alert('先に部屋を作成してく�
 function toBase(src,w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 const pid=()=>me.id+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 function mkThumb(p){const c=document.createElement('canvas'),k=160/p.img.width;c.width=160;c.height=Math.max(1,Math.round(p.img.height*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(p.img,0,0,c.width,c.height);p.th=c.toDataURL('image/jpeg',.7)}
-function addPage(m){const p={id:m.id,d:m.d,pdf:m.pdf?(m.pdf instanceof Uint8Array?m.pdf:new Uint8Array(m.pdf)):null,pn:m.pn||1,name:m.name||'',st:m.st||{},view:m.view||null,img:null,H:700,th:''};
+function addPage(m){const p={id:m.id,d:m.d,pdf:m.pdf?(m.pdf instanceof Uint8Array?m.pdf:new Uint8Array(m.pdf)):null,pn:m.pn||1,name:m.name||'',st:m.st||{},view:m.view||null,vec:m.vec||null,img:null,H:700,th:''};
  pages.push(p);if(pages.length==2)thOpen=true;
  p.ready=new Promise(res=>{const i=new Image();i.onload=()=>{p.img=i;p.H=1000*i.height/i.width;mkThumb(p);if(PG()===p)show(pi);else renderThumbs();res()};i.onerror=res;i.src=p.d});
  renderThumbs();return p}
@@ -144,8 +144,8 @@ async function loadOne(f){const n=f.name.toLowerCase();let c,pdf=null,pn=1;
  else if(n.endsWith('.jww'))c=jww(await f.arrayBuffer());
  else if(n.endsWith('.dwg')){st('DWG変換中…');try{c=await dwg(await f.arrayBuffer())}finally{st()}}
  else c=await loadImg(f);
- const p=addPage({id:pid(),d:c.toDataURL('image/jpeg',.92),pdf,pn,name:f.name});await p.ready;
- send({t:'page',id:p.id,d:p.d,pdf:p.pdf,pn:p.pn,name:p.name});gotoPage(pages.indexOf(p))}
+ const p=addPage({id:pid(),d:c.toDataURL('image/jpeg',.92),pdf,pn,name:f.name,vec:c.vec||null});await p.ready;
+ send({t:'page',id:p.id,d:p.d,pdf:p.pdf,pn:p.pn,name:p.name,vec:p.vec});gotoPage(pages.indexOf(p))}
 async function loadFiles(fs){for(const f of fs){try{await loadOne(f)}catch(err){alert('読込に失敗しました: '+f.name+'\n'+err.message)}}}
 $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';loadFiles(fs)};
 /* ---- ドラッグ&ドロップ読込 ---- */
@@ -231,18 +231,27 @@ function jww(buf){
 /* ---- 共通: 展開済み図形(ポリライン/塗り/点/文字)を画像化 ---- */
 const mTx=(M,x,y)=>[M[0]*x+M[2]*y+M[4],M[1]*x+M[3]*y+M[5]];
 const mMul=(P,a,b,c,d,e,f)=>[P[0]*a+P[2]*b,P[1]*a+P[3]*b,P[0]*c+P[2]*d,P[1]*c+P[3]*d,P[0]*e+P[2]*f+P[4],P[1]*e+P[3]*f+P[5]];
+function paintOps(g,O,X,Y,k,ls,vb){
+ const AL=['left','center','right'],BL=['alphabetic','bottom','middle','top'];g.lineCap=g.lineJoin='round';
+ for(const o of O){
+  if(vb){let b=o.b;
+   if(!b){if(o.t=='P'||o.t=='F'){let a=1e300,c=1e300,d=-1e300,e=-1e300;for(const q of o.p){if(q[0]<a)a=q[0];if(q[0]>d)d=q[0];if(q[1]<c)c=q[1];if(q[1]>e)e=q[1]}b=[a,c,d,e]}
+    else{const r=o.t=='T'?(o.w*Math.max(...o.s.split(/\r?\n/).map(l=>l.length))+o.h*1.4*o.s.split(/\r?\n/).length)*1.2:0;b=[o.x-r,o.y-r,o.x+r,o.y+r]}
+    Object.defineProperty(o,'b',{value:b,enumerable:false,writable:true})}
+   if(b[2]<vb[0]||b[0]>vb[2]||b[3]<vb[1]||b[1]>vb[3])continue}
+  if(o.t=='P'||o.t=='F'){g.beginPath();o.p.forEach((q,j)=>j?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));
+   if(o.t=='F'){g.closePath();g.fillStyle=o.c;g.fill()}else{g.strokeStyle=o.c;g.lineWidth=Math.min(3*ls,Math.max(1.2*ls,(o.w||0)/100*k));g.stroke()}}
+  else if(o.t=='D'){g.fillStyle=o.c;g.beginPath();g.arc(X(o.x),Y(o.y),1.6*ls,0,7);g.fill()}
+  else if(o.t=='T'){const hp=o.h*k;if(hp<2*ls||hp>16000)continue;g.save();g.translate(X(o.x),Y(o.y));g.rotate(-o.a);g.scale((o.w/o.h)||1,1);g.fillStyle=o.c;g.font=`${hp}px 'Noto Sans JP','Hiragino Sans',sans-serif`;
+   g.textAlign=AL[o.ha||0]||'left';g.textBaseline=BL[o.va||0]||'alphabetic';
+   o.s.split(/\r?\n/).forEach((ln,i)=>g.fillText(ln,0,i*hp*1.3));g.restore()}}}
 function drawOps(O,x0,y0,x1,y1){
  const mw=x1-x0,mh=y1-y0,k=Math.min(6000/Math.max(mw,mh,1e-9),Math.sqrt(1.6e7/Math.max(1e-9,mw*mh))),c=toBase(0,Math.ceil(mw*k)+40,Math.ceil(mh*k)+40),g=c.getContext('2d');
- g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.lineCap=g.lineJoin='round';
- const X=x=>(x-x0)*k+20,Y=y=>(y1-y)*k+20,AL=['left','center','right'],BL=['alphabetic','bottom','middle','top'];
- for(const o of O){
-  if(o.t=='P'||o.t=='F'){g.beginPath();o.p.forEach((q,j)=>j?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));
-   if(o.t=='F'){g.closePath();g.fillStyle=o.c;g.fill()}else{g.strokeStyle=o.c;g.lineWidth=Math.min(3,Math.max(1.2,(o.w||0)/100*k));g.stroke()}}
-  else if(o.t=='D'){g.fillStyle=o.c;g.beginPath();g.arc(X(o.x),Y(o.y),1.6,0,7);g.fill()}
-  else if(o.t=='T'){const hp=o.h*k;if(hp<2)continue;g.save();g.translate(X(o.x),Y(o.y));g.rotate(-o.a);g.scale((o.w/o.h)||1,1);g.fillStyle=o.c;g.font=`${hp}px 'Noto Sans JP','Hiragino Sans',sans-serif`;
-   g.textAlign=AL[o.ha||0]||'left';g.textBaseline=BL[o.va||0]||'alphabetic';
-   o.s.split(/\r?\n/).forEach((ln,i)=>g.fillText(ln,0,i*hp*1.3));g.restore()}}
- return c}
+ g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);
+ paintOps(g,O,x=>(x-x0)*k+20,y=>(y1-y)*k+20,k,1,null);
+ c.vec={O,x0,y1,k,iw:c.width};return c}
+const ellpG=(cx,cy,rx,ry,rot,a0,da)=>{const n=Math.max(8,Math.ceil(Math.abs(da)/(2*Math.PI)*120)),cs=Math.cos(rot),sn=Math.sin(rot),q=[];
+ for(let i=0;i<=n;i++){const t=a0+da*i/n,X=rx*Math.cos(t),Y=ry*Math.sin(t);q.push([cx+X*cs-Y*sn,cy+X*sn+Y*cs])}return q};
 
 /* ---- DWG読込: libredwg(WebAssembly)をCDNから読み込んで変換 ---- */
 let dwgLib=null;
@@ -308,14 +317,13 @@ function dxf(t){const L=t.split(/\r?\n/),E=[];let e=null;
  let x0=1e18,y0=1e18,x1=-1e18,y1=-1e18;const bb=(x,y)=>{x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)};
  E.forEach(a=>{a.p.forEach(q=>bb(q[0],q[1]));if(a.r&&a.p[0]){bb(a.p[0][0]-a.r,a.p[0][1]-a.r);bb(a.p[0][0]+a.r,a.p[0][1]+a.r)}});
  if(x0>x1)throw new Error('DXFに図形がありません');
- const k=Math.min(4000/Math.max(x1-x0,1e-9),Math.sqrt(1.6e7/Math.max(1e-9,(x1-x0)*(y1-y0)))),c=toBase(0,(x1-x0)*k+40,(y1-y0)*k+40),g=c.getContext('2d');
- g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.strokeStyle='#111';g.lineWidth=1.3;
- const X=x=>(x-x0)*k+20,Y=y=>(y1-y)*k+20;
- E.forEach(a=>{g.beginPath();
-  if(a.t=='CIRCLE'||a.t=='ARC'){const q=a.p[0];if(!q)return;a.t=='CIRCLE'?g.arc(X(q[0]),Y(q[1]),a.r*k,0,7):g.arc(X(q[0]),Y(q[1]),a.r*k,-a.b*Math.PI/180,-a.a*Math.PI/180)}
-  else{a.p.forEach((q,j)=>j?g.lineTo(X(q[0]),Y(q[1])):g.moveTo(X(q[0]),Y(q[1])));if(a.f&1)g.closePath()}
-  g.stroke()});
- return c}
+ const O=[];
+ E.forEach(a=>{const q=a.p[0];
+  if(a.t=='LINE'){if(a.p.length>=2)O.push({t:'P',p:[a.p[0],a.p[1]],c:'#111',w:0})}
+  else if(a.t=='LWPOLYLINE'){if(a.p.length>1)O.push({t:'P',p:a.f&1?[...a.p,a.p[0]]:a.p,c:'#111',w:0})}
+  else if(a.t=='CIRCLE'){if(q&&a.r)O.push({t:'P',p:ellpG(q[0],q[1],a.r,a.r,0,0,2*Math.PI),c:'#111',w:0})}
+  else if(a.t=='ARC'){if(q&&a.r){let b=a.b;if(b<=a.a)b+=360;O.push({t:'P',p:ellpG(q[0],q[1],a.r,a.r,0,a.a*Math.PI/180,(b-a.a)*Math.PI/180),c:'#111',w:0})}}});
+ return drawOps(O,x0,y0,x1,y1)}
 
 /* ---- 表示・座標 ---- */
 function resize(){const r=cv.getBoundingClientRect();cv.width=r.width*dpr;cv.height=r.height*dpr}
@@ -325,7 +333,14 @@ function fitS(){const r=cv.getBoundingClientRect();return Math.min(r.width/W,r.h
 function sendView(){const r=cv.getBoundingClientRect(),p=PG(),v={t:'view',p:p&&p.id,z:V.s/fitS(),x:(r.width/2-V.x)/V.s/W,y:(r.height/2-V.y)/V.s/H};if(p)p.view=v;const t=performance.now();if(t-lv>40){lv=t;send(v)}clearTimeout(vt);vt=setTimeout(()=>send(v),90)}
 function applyView(m){const r=cv.getBoundingClientRect();V.s=m.z*fitS();V.x=r.width/2-m.x*W*V.s;V.y=r.height/2-m.y*H*V.s}
 async function openPdf(){const p=PG();if(!p||!p.pdf)return;try{const d=await pdfjsLib.getDocument({data:p.pdf.slice()}).promise;const pg=await d.getPage(p.pn);if(PG()!==p)return;pdfPage=pg;hi=null;clearTimeout(ht);ht=setTimeout(renderHi,50)}catch(e){}}
-async function renderHi(){const pp=pdfPage;if(!pp||!img)return;const v0=pp.getViewport({scale:1});
+function renderHiVec(vp){
+ if(V.s*dpr<=img.width/W*1.05){hi=null;return}
+ const c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;const g=c.getContext('2d');
+ g.fillStyle='#fff';g.fillRect(dpr*V.x,dpr*V.y,W*V.s*dpr,H*V.s*dpr);
+ const s0=vp.k*W/vp.iw,m=20*W/vp.iw,a=dpr*V.s*s0,ox=dpr*(V.x+V.s*m)-a*vp.x0,oy=dpr*(V.y+V.s*(vp.y1*s0+m));
+ paintOps(g,vp.O,x=>a*x+ox,y=>oy-a*y,a,dpr,[-ox/a,(oy-cv.height)/a,(cv.width-ox)/a,oy/a]);
+ hi=c;Vh={s:V.s,x:V.x,y:V.y}}
+async function renderHi(){const vc=PG()&&PG().vec;if(vc&&img){renderHiVec(vc);return}const pp=pdfPage;if(!pp||!img)return;const v0=pp.getViewport({scale:1});
  if(V.s*dpr<=img.width/W*1.05){hi=null;return}
  const k=V.s*dpr*W/v0.width,c=document.createElement('canvas');c.width=cv.width;c.height=cv.height;const g=c.getContext('2d');
  g.fillStyle='#fff';g.fillRect(dpr*V.x,dpr*V.y,W*V.s*dpr,H*V.s*dpr);
